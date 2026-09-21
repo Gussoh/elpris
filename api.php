@@ -189,7 +189,8 @@ for ($i = $days - 1; $i >= -1; $i--) {  // -1 to include tomorrow
         }
     }
     
-    $date = date('Y/m-d', strtotime("-$i days"));
+    // %+d so that $i = -1 becomes "+1 days" (tomorrow). PHP 8 parses "--1 days" as -1 day.
+    $date = date('Y/m-d', strtotime(sprintf('%+d days', -$i)));
     $day_prices = fetchPriceData($date, $area);
     
     // Check for permission error

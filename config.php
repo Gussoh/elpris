@@ -1,4 +1,7 @@
 <?php
+// Prices are published in Swedish local time; keep all date math in that zone.
+date_default_timezone_set('Europe/Stockholm');
+
 // Price components (all in öre/kWh)
 const ADDITIONAL_FEE = 13.6; // elcertifikat, urspringsgarantier, omkostnader elköp, avgift för balansansvar.
 const ENERGY_TAX = 54.88;
