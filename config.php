@@ -30,6 +30,17 @@ const APPLIANCE_COSTS = [
     ]
 ];
 
+// Effect tariff (effektavgift) high-load hours, Göteborg Energi Elnät (valbar tidsindelad elnätsavgift):
+// 1 Nov - 31 Mar, helgfria vardagar 07:00-20:00. Weekends and holidays are low-load.
+const EFFECT_TARIFF = [
+    'enabled' => true,
+    'name' => 'Göteborg Energi',
+    'months' => [11, 12, 1, 2, 3],
+    'start_hour' => 7,  // inclusive
+    'end_hour' => 20,   // exclusive
+    'price_per_kw' => 135, // kr/kW (incl. moms) on the average of the month's three highest high-load hours
+];
+
 // Time periods
 const MAX_DAYS = 31;
 const UPDATE_INTERVAL_MINUTES = 5; 

@@ -1,5 +1,6 @@
 <?php
 header('Content-Type: text/html; charset=utf-8');
+header('Cache-Control: no-cache, must-revalidate');
 require_once 'config.php';
 ?>
 <!DOCTYPE html>
@@ -362,6 +363,81 @@ require_once 'config.php';
             background: rgba(255, 82, 82, 0.15);
             color: #ff5252;
         }
+
+        .effect-tariff-status {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 12px 16px;
+            border-radius: 8px;
+            /* Desktop: full-width row under the cards. Mobile: 2nd card (see media query) */
+            grid-column: 1 / -1;
+            order: 99;
+            border: 1px solid #4a4a4a;
+            background-color: #2d2d2d;
+            color: #ccc;
+        }
+
+        /* Mobile: show as 2nd card. Must come after the base rule above to win. */
+        @media (max-width: 768px) {
+            .effect-tariff-status {
+                order: 0;
+                grid-column: auto;
+            }
+        }
+
+        .effect-tariff-status.active {
+            border-color: #4da3ff;
+            background-color: rgba(77, 163, 255, 0.12);
+            color: #fff;
+        }
+
+        .effect-tariff-status .icon {
+            font-size: 1.6em;
+            line-height: 1;
+            filter: grayscale(1) opacity(0.5);
+        }
+
+        .effect-tariff-status.active .icon {
+            filter: none;
+        }
+
+        .effect-tariff-status .title {
+            font-weight: bold;
+        }
+
+        .effect-tariff-status.active .title {
+            color: #4da3ff;
+        }
+
+        .effect-tariff-status .sub {
+            font-size: 0.9em;
+            color: #888;
+        }
+
+        .chart-legend {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 16px;
+            margin-top: 8px;
+            font-size: 0.85em;
+            color: #888;
+        }
+
+        .chart-legend .swatch {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            border-radius: 2px;
+            margin-right: 6px;
+            vertical-align: -1px;
+        }
+
+        .tooltip-effect {
+            color: #4da3ff;
+            font-size: 0.9em;
+        }
     </style>
     <link rel="icon" type="image/x-icon" href="price.png">
 </head>
@@ -382,6 +458,16 @@ require_once 'config.php';
                 </div>
             </div>
             
+<?php if (EFFECT_TARIFF['enabled']): ?>
+            <div class="effect-tariff-status" id="effect-tariff-status">
+                <span class="icon">⚡</span>
+                <div>
+                    <div class="title" id="effect-tariff-title">--</div>
+                    <div class="sub" id="effect-tariff-sub"></div>
+                </div>
+            </div>
+<?php endif; ?>
+
             <div class="price-card">
                 <h3>Tid till Lägsta Pris</h3>
                 <div class="value" id="time-until-lowest">--</div>
@@ -408,7 +494,14 @@ require_once 'config.php';
             </div>
         </div>
 
+
         <canvas id="priceChart"></canvas>
+<?php if (EFFECT_TARIFF['enabled']): ?>
+        <div class="chart-legend" id="chart-legend">
+            <span><span class="swatch" style="background: rgba(77, 163, 255, 0.6)"></span>Effekttimme (<?= htmlspecialchars(EFFECT_TARIFF['name']) ?>)</span>
+            <span><span class="swatch" style="background: rgba(75, 192, 192, 0.6)"></span>Billigaste 3h</span>
+        </div>
+<?php endif; ?>
         <div id="chartTooltip">Välj en period för att visa detaljer</div>
         
         <div class="time-range-selector">
@@ -424,8 +517,99 @@ require_once 'config.php';
         const UPDATE_INTERVAL = <?= UPDATE_INTERVAL_MINUTES ?> * 60 * 1000; // Convert to milliseconds
         const DEFAULT_AREA = '<?= DEFAULT_AREA ?>';
 
+        const EFFECT_TARIFF = <?= json_encode(EFFECT_TARIFF) ?>;
+
         let chart = null;
         let priceConstants = null;
+        let currentDays = 1;
+
+        // --- Effect tariff (effektavgift) helpers ---
+
+        // Easter Sunday (Gregorian), returns local Date
+        function easterSunday(year) {
+            const a = year % 19, b = Math.floor(year / 100), c = year % 100;
+            const d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25);
+            const g = Math.floor((b - f + 1) / 3);
+            const h = (19 * a + b - d - g + 15) % 30;
+            const i = Math.floor(c / 4), k = c % 4;
+            const l = (32 + 2 * e + 2 * i - h - k) % 7;
+            const m = Math.floor((a + 11 * h + 22 * l) / 451);
+            const month = Math.floor((h + l - 7 * m + 114) / 31);
+            const day = ((h + l - 7 * m + 114) % 31) + 1;
+            return new Date(year, month - 1, day);
+        }
+
+        const holidayCache = {};
+        // Swedish public holidays plus julafton/nyårsafton (counted as helgdagar by Göteborg Energi)
+        function swedishHolidays(year) {
+            if (holidayCache[year]) return holidayCache[year];
+            const key = d => `${d.getMonth() + 1}-${d.getDate()}`;
+            const easter = easterSunday(year);
+            const offset = days => new Date(year, easter.getMonth(), easter.getDate() + days);
+            const set = new Set(['1-1', '1-6', '5-1', '6-6', '12-24', '12-25', '12-26', '12-31']);
+            [-2, 1, 39].forEach(o => set.add(key(offset(o)))); // långfredag, annandag påsk, Kristi himmelsfärd
+            holidayCache[year] = set;
+            return set;
+        }
+
+        // True if the given moment falls in a high-load effect tariff hour
+        function isEffectTariffTime(date) {
+            if (!EFFECT_TARIFF.enabled) return false;
+            if (!EFFECT_TARIFF.months.includes(date.getMonth() + 1)) return false;
+            const dow = date.getDay();
+            if (dow === 0 || dow === 6) return false;
+            if (swedishHolidays(date.getFullYear()).has(`${date.getMonth() + 1}-${date.getDate()}`)) return false;
+            const h = date.getHours();
+            return h >= EFFECT_TARIFF.start_hour && h < EFFECT_TARIFF.end_hour;
+        }
+
+        // Find the next moment (on whole hours) where the tariff state differs from now
+        function nextEffectTariffChange(from) {
+            const state = isEffectTariffTime(from);
+            const t = new Date(from);
+            t.setMinutes(0, 0, 0);
+            for (let i = 0; i < 24 * 400; i++) {
+                t.setHours(t.getHours() + 1);
+                if (isEffectTariffTime(t) !== state) return new Date(t);
+            }
+            return null;
+        }
+
+        function formatDuration(ms) {
+            const totalMin = Math.max(0, Math.floor(ms / 60000));
+            const d = Math.floor(totalMin / 1440);
+            const h = Math.floor((totalMin % 1440) / 60);
+            const m = totalMin % 60;
+            if (d > 0) return `${d}d ${h}h`;
+            return h > 0 ? `${h}h ${m}m` : `${m}m`;
+        }
+
+        function formatWhen(date) {
+            const hh = date.getHours().toString().padStart(2, '0');
+            const mm = date.getMinutes().toString().padStart(2, '0');
+            const sameDay = date.toDateString() === new Date().toDateString();
+            if (sameDay) return `${hh}:${mm}`;
+            return `${date.toLocaleString('sv-SE', { weekday: 'short', day: 'numeric', month: 'short' })} ${hh}:${mm}`;
+        }
+
+        function updateEffectTariffStatus() {
+            const el = document.getElementById('effect-tariff-status');
+            if (!el) return;
+            const now = new Date();
+            const active = isEffectTariffTime(now);
+            const next = nextEffectTariffChange(now);
+            el.classList.toggle('active', active);
+            const hours = `vardagar ${String(EFFECT_TARIFF.start_hour).padStart(2, '0')}–${EFFECT_TARIFF.end_hour}, nov–mars`;
+            if (active) {
+                document.getElementById('effect-tariff-title').textContent = 'Effekttimme pågår';
+                document.getElementById('effect-tariff-sub').textContent =
+                    `Slutar ${next ? formatWhen(next) + ' (om ' + formatDuration(next - now) + ')' : ''} · ${EFFECT_TARIFF.price_per_kw} kr/kW · ${hours}`;
+            } else {
+                document.getElementById('effect-tariff-title').textContent = 'Ingen effekttimme just nu';
+                document.getElementById('effect-tariff-sub').textContent =
+                    `${next ? 'Nästa börjar ' + formatWhen(next) + ' (om ' + formatDuration(next - now) + ')' : ''} · ${hours}`;
+            }
+        }
 
         // Background plugin for Chart.js
         const backgroundPlugin = {
@@ -476,6 +660,16 @@ require_once 'config.php';
                     const priceEnd = priceData.time_end ? new Date(priceData.time_end) : new Date(priceDate.getTime() + 15 * 60 * 1000);
                     const priceDay = priceDate.toISOString().split('T')[0];
                     let fillStyle = null;
+
+                    // Effect tariff hours: light orange tint plus a strip along the top (drawn underneath other highlights)
+                    if (options.showEffectTariff && isEffectTariffTime(priceDate)) {
+                        const x = xScale.getPixelForValue(index);
+                        const width = xScale.getPixelForValue(index + 1) - x;
+                        ctx.fillStyle = 'rgba(77, 163, 255, 0.07)';
+                        ctx.fillRect(x, chartArea.top, width, chartArea.bottom - chartArea.top);
+                        ctx.fillStyle = 'rgba(77, 163, 255, 0.6)';
+                        ctx.fillRect(x, chartArea.top, width, 4);
+                    }
                     
                     // Highlight hovered period (check first to take precedence)
                     if (options.highlightedPeriod === priceData.time_start) {
@@ -783,7 +977,8 @@ sudo chmod 755 ${error.cache_dir}</pre>
                             display: false
                         },
                         customCanvasBackgroundColor: {
-                            color: '#2d2d2d'
+                            color: '#2d2d2d',
+                            showEffectTariff: EFFECT_TARIFF.enabled && currentDays <= 7
                         }
                     },
                     scales: {
@@ -842,6 +1037,10 @@ sudo chmod 755 ${error.cache_dir}</pre>
                                     </span>
                                 </div>`;
 
+                            if (isEffectTariffTime(hourTime)) {
+                                tooltipContent += `<div class="tooltip-effect">⚡ Effekttimme</div>`;
+                            }
+
                             if (diffMs > 0) {
                                 const hours = Math.floor(diffMs / (1000 * 60 * 60));
                                 const minutes = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
@@ -868,6 +1067,10 @@ sudo chmod 755 ${error.cache_dir}</pre>
 
         // Function to fetch data and update UI
         async function fetchDataAndUpdate(days = 1) {
+            currentDays = days;
+            updateEffectTariffStatus();
+            const legend = document.getElementById('chart-legend');
+            if (legend) legend.style.display = days <= 7 ? '' : 'none';
             try {
                 const response = await fetch(`api.php?days=${days}&area=${DEFAULT_AREA}`);
                 const data = await response.json();
@@ -909,6 +1112,9 @@ sudo chmod 755 ${error.cache_dir}</pre>
             const activeDays = parseInt(document.querySelector('.time-button.active').dataset.days);
             fetchDataAndUpdate(activeDays);
         }, UPDATE_INTERVAL);
+
+        // Keep the effect tariff countdown fresh between data updates
+        setInterval(updateEffectTariffStatus, 60 * 1000);
     </script>
 </body>
 </html>
