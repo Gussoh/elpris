@@ -161,6 +161,7 @@ require_once 'config.php';
             color: var(--muted);
         }
 
+        .effect-pill[hidden] { display: none; }
         .effect-pill svg { flex: none; stroke: var(--muted); }
 
         .effect-pill.active {
@@ -560,7 +561,7 @@ require_once 'config.php';
             </div>
         </div>
 <?php if (EFFECT_TARIFF['enabled']): ?>
-        <div class="effect-pill" id="effect-pill">
+        <div class="effect-pill" id="effect-pill" hidden>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"></path></svg>
             <span id="effect-text"></span>
         </div>
@@ -1066,17 +1067,14 @@ require_once 'config.php';
     function renderEffectPill(now) {
         const el = document.getElementById('effect-pill');
         if (!el) return;
+        // Only shown during an effect hour; outside the season the next one can be months away
         const active = isEffectTariffTime(now);
+        el.hidden = !active;
+        if (!active) return;
         const next = nextEffectTariffChange(now);
-        el.classList.toggle('active', active);
-        const text = document.getElementById('effect-text');
-        if (active) {
-            text.innerHTML = `<strong>Effekttimme</strong> till ${next ? formatWhen(next, now) : '?'} – undvik att köra mycket samtidigt`;
-        } else {
-            text.textContent = next
-                ? `Ingen effekttimme nu · nästa ${formatWhen(next, now)} (om ${formatDuration(next - now)})`
-                : 'Ingen effekttimme';
-        }
+        el.classList.add('active');
+        document.getElementById('effect-text').innerHTML =
+            `<strong>Effekttimme</strong> till ${next ? formatWhen(next, now) : '?'} – undvik att köra mycket samtidigt`;
     }
 
     function untilText(start, now) {
