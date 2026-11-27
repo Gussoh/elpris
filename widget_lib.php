@@ -5,6 +5,7 @@
 const SS = 2;   // render at 2x and scale down for smooth edges and text
 const FONT_REGULAR = __DIR__ . '/fonts/Roboto-Regular.ttf';
 const FONT_BOLD = __DIR__ . '/fonts/Roboto-Bold.ttf';
+const FONT_SCALE = 1.25;   // all widget text sizes are multiplied by this (readable on a phone)
 const HOUR_S = 3600;
 const LEVEL_NAMES = ['cheap' => 'Billigt', 'normal' => 'Normalt', 'dear' => 'Dyrt'];
 
@@ -131,6 +132,18 @@ function durationText(int $seconds): string {
     return "$m min";
 }
 
+// "12 min" under an hour, otherwise whole hours ("3 h")
+function shortDuration(int $seconds): string {
+    $m = max(0, (int)round($seconds / 60));
+    return $m < 60 ? "$m min" : intdiv($m, 60) . ' h';
+}
+
+// Like untilText() but with whole hours, for narrow columns
+function untilShort(int $start, int $now): string {
+    if ($start <= $now) return 'pågår nu';
+    return (date('Y-m-d', $start) === date('Y-m-d', $now) ? '' : 'imorgon · ') . 'om ' . shortDuration($start - $now);
+}
+
 function untilText(int $start, int $now): string {
     if ($start <= $now) return 'pågår nu';
     return (date('Y-m-d', $start) === date('Y-m-d', $now) ? '' : 'imorgon · ') . 'om ' . durationText($start - $now);
@@ -184,13 +197,13 @@ function rgb($img, string $hex) {
 
 // Draws text with its baseline at $y; returns its width in canvas px
 function text($img, string $s, float $x, float $y, float $size, float $S, $color, string $font = FONT_REGULAR): float {
-    $pt = $size * $S * 0.75;
+    $pt = $size * FONT_SCALE * $S * 0.75;
     $box = imagettftext($img, $pt, 0, (int)round($x), (int)round($y), $color, $font, $s);
     return $box[2] - $box[0];
 }
 
 function textWidth(string $s, float $size, float $S, string $font = FONT_REGULAR): float {
-    $box = imagettfbbox($size * $S * 0.75, 0, $font, $s);
+    $box = imagettfbbox($size * FONT_SCALE * $S * 0.75, 0, $font, $s);
     return $box[2] - $box[0];
 }
 
@@ -222,9 +235,9 @@ function roundedRect($img, float $x1, float $y1, float $x2, float $y2, float $r,
 
 function badge($img, string $label, float $x, float $y, float $S, $bg, $fg): void {
     $w = textWidth($label, 11, $S, FONT_BOLD) + 20 * $S;
-    $h = 22 * $S;
+    $h = 22 * FONT_SCALE * $S;
     roundedRect($img, $x, $y, $x + $w, $y + $h, $h / 2, $bg);
-    text($img, $label, $x + 10 * $S, $y + 15.5 * $S, 11, $S, $fg, FONT_BOLD);
+    text($img, $label, $x + 10 * $S, $y + 15.5 * FONT_SCALE * $S, 11, $S, $fg, FONT_BOLD);
 }
 
 // Small lightning bolt icon in a $size box at ($x, $y)

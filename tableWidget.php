@@ -66,12 +66,12 @@ try {
 
     // Columns
     $xTime = $pad + 10 * $S;
-    $xBar = $pad + 128 * $S;
-    $xBarEnd = $W * 0.52;
-    $xPrice = $W * 0.65;          // right-aligned
-    $xDiff = $W * 0.80;           // right-aligned
+    $xBar = $pad + 118 * $S;
+    $xBarEnd = $W * 0.45;
+    $xPrice = $W * 0.59;          // right-aligned
+    $xDiff = $W * 0.76;           // right-aligned
     $xUntil = $right - 10 * $S;   // right-aligned
-    $rowH = 40 * $S;
+    $rowH = 44 * $S;
 
     // ---------- Header ----------
     $y = 36 * $S;
@@ -178,8 +178,3 @@ function hourRow($img, array $c, float $S, array $h, float $y, float $rowH, int 
     }
 }
 
-// "12 min" under an hour, otherwise whole hours ("3 h")
-function shortDuration(int $seconds): string {
-    $m = max(0, (int)round($seconds / 60));
-    return $m < 60 ? "$m min" : intdiv($m, 60) . ' h';
-}

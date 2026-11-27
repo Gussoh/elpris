@@ -74,42 +74,43 @@ try {
 
     $level = levelOf($cur['price'], $avg);
     $priceText = (string)round($cur['price']);
-    $y = 74 * $S;
+    $y = 78 * $S;
     $x = $pad;
-    $x += text($img, $priceText, $x - 2 * $S, $y, 44, $S, $c['text'], FONT_BOLD) + 6 * $S;
+    $x += text($img, $priceText, $x - 2 * $S, $y, 40, $S, $c['text'], FONT_BOLD) + 6 * $S;
     $x += text($img, 'öre/kWh', $x, $y, 12, $S, $c['muted']) + 10 * $S;
-    badge($img, LEVEL_NAMES[$level], $x, $y - 16 * $S, $S, $c[$level], $c['inset']);
+    badge($img, LEVEL_NAMES[$level], $x, $y - 24 * $S, $S, $c[$level], $c['inset']);
 
     // Effect hour status under the price
-    $y = 96 * $S;
+    $y = 106 * $S;
     // Only shown during an effect hour
     if (isEffectTariffTime($now)) {
         $next = nextEffectTariffChange($now);
-        bolt($img, $pad, $y - 10 * $S, 11 * $S, $c['effect']);
-        text($img, 'Effekttimme' . ($next ? ' till ' . date('H:i', $next) : ''), $pad + 15 * $S, $y, 11, $S, $c['effect'], FONT_BOLD);
+        bolt($img, $pad, $y - 13 * $S, 14 * $S, $c['effect']);
+        text($img, 'Effekttimme' . ($next ? ' till ' . date('H:i', $next) : ''), $pad + 18 * $S, $y, 11, $S, $c['effect'], FONT_BOLD);
     }
 
     // ---------- Top right: cheapest 3 h and lowest quarter ----------
-    $colW = ($W - $pad - $W * 0.5) / 2;
+    $colLeft = $W * 0.47;
+    $colW = ($W - $pad - $colLeft) / 2;
     $stats = [];
     if ($best3) {
         $stats[] = ['BILLIGASTE 3 H', date('H:i', $best3['start']) . '–' . date('H:i', $best3['end']),
-            $best3['avg'], untilText($best3['start'], $now)];
+            $best3['avg'], untilShort($best3['start'], $now)];
     }
     if ($lowest) {
         $quarter = ($lowest['end'] - $lowest['start']) <= 900;
         $stats[] = [$quarter ? 'LÄGSTA KVART' : 'LÄGSTA TIMME', date('H:i', $lowest['start']),
-            $lowest['price'], untilText($lowest['start'], $now)];
+            $lowest['price'], untilShort($lowest['start'], $now)];
     }
     foreach ($stats as $i => [$label, $when, $price, $until]) {
-        $x = $W * 0.5 + $i * $colW;
+        $x = $colLeft + $i * $colW;
         text($img, $label, $x, 26 * $S, 9, $S, $c['muted'], FONT_BOLD);
-        text($img, $when, $x, 50 * $S, 17, $S, $c['text'], FONT_BOLD);
-        $dx = text($img, round($price) . ' öre', $x, 70 * $S, 12, $S, $c['cheap'], FONT_BOLD) + 6 * $S;
+        text($img, $when, $x, 52 * $S, 15, $S, $c['text'], FONT_BOLD);
+        $dx = text($img, round($price) . ' öre', $x, 75 * $S, 12, $S, $c['cheap'], FONT_BOLD) + 6 * $S;
         $diff = round(($price - $cur['price']) / $cur['price'] * 100);
-        text($img, ($diff > 0 ? '+' : '−') . abs($diff) . ' %', $x + $dx, 70 * $S, 11, $S,
+        text($img, ($diff > 0 ? '+' : '−') . abs($diff) . ' %', $x + $dx, 75 * $S, 11, $S,
             $diff <= 0 ? $c['cheap'] : $c['dearText'], FONT_BOLD);
-        text($img, $until, $x, 88 * $S, 10, $S, $c['muted']);
+        text($img, $until, $x, 96 * $S, 10, $S, $c['muted']);
     }
 
     // ---------- Bars for the coming hours ----------
@@ -117,7 +118,7 @@ try {
     $chartRight = $W - $pad;
     $axisY = $H - 10 * $S;            // hour label baseline
     $barBottom = $H - 24 * $S;
-    $barTop = 128 * $S;               // tallest bar reaches here; price labels above
+    $barTop = 142 * $S;               // tallest bar reaches here; price labels above
     $barMaxH = max(20 * $S, $barBottom - $barTop);
     $n = count($hours);
     $gap = 3 * $S;
@@ -143,7 +144,9 @@ try {
     }
 
     $i = 0;
-    $showPrices = $barW >= 15 * $S;
+    // Price labels: on every bar when they fit, otherwise only now, cheapest and dearest
+    $allPrices = textWidth('888', 9, $S) + 8 * $S <= $barW + $gap;
+    $showPrices = true;
     foreach ($hours as $key => $parts) {
         $price = $hourAvgs[$key];
         $x1 = (int)round($chartLeft + $i * ($barW + $gap));
@@ -169,8 +172,8 @@ try {
             imagefilledrectangle($img, $x1, $ly, (int)round($x2 + $gap), (int)round($ly + 3 * $S), $c['cheap']);
         }
 
-        if ($showPrices) {
-            $strong = $isNow || $key === $minKey || $key === $maxKey;
+        $strong = $isNow || $key === $minKey || $key === $maxKey;
+        if ($allPrices || $strong) {
             textCentered($img, (string)round($price), ($x1 + $x2) / 2, $y1 - 5 * $S, 9, $S,
                 $strong ? $c['text'] : $c['faint'], $strong ? FONT_BOLD : FONT_REGULAR);
         }
