@@ -204,9 +204,31 @@ for ($i = $days - 1; $i >= -1; $i--) {  // -1 to include tomorrow
     }
 }
 
+// Optional: average total price over the previous BASELINE_DAYS days (excluding today),
+// used as the "normal" level when describing today and tomorrow.
+$baseline = null;
+if (isset($_GET['baseline'])) {
+    $sum = 0;
+    $count = 0;
+    for ($i = 1; $i <= BASELINE_DAYS; $i++) {
+        $day_prices = fetchPriceData(date('Y/m-d', strtotime("-$i days")), $area);
+        if (!is_array($day_prices) || isset($day_prices['error'])) {
+            continue;
+        }
+        foreach ($day_prices as $price) {
+            $sum += $price['total_price'];
+            $count++;
+        }
+    }
+    if ($count > 0) {
+        $baseline = ['days' => BASELINE_DAYS, 'avg' => round($sum / $count, 2)];
+    }
+}
+
 echo json_encode([
     'error' => false,
     'prices' => $all_prices,
+    'baseline' => $baseline,
     'constants' => [
         'additional_fee' => ADDITIONAL_FEE,
         'energy_tax' => ENERGY_TAX,
