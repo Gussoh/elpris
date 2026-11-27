@@ -434,6 +434,16 @@ require_once 'config.php';
             vertical-align: -1px;
         }
 
+        .effect-note {
+            margin-top: 8px;
+            font-size: 0.85em;
+            color: #4da3ff;
+        }
+
+        .effect-note:empty {
+            display: none;
+        }
+
         .tooltip-effect {
             color: #4da3ff;
             font-size: 0.9em;
@@ -475,6 +485,7 @@ require_once 'config.php';
                     <span class="future-price" id="lowest-price">-- öre/kWh</span>
                     <span class="percentage" id="lowest-price-diff">--%</span>
                 </div>
+                <div class="effect-note" id="lowest-effect"></div>
             </div>
 
             <div class="price-card">
@@ -484,6 +495,7 @@ require_once 'config.php';
                     <span class="future-price" id="cheapest-3h-price">-- öre/kWh</span>
                     <span class="percentage" id="cheapest-3h-diff">--%</span>
                 </div>
+                <div class="effect-note" id="cheapest-3h-effect"></div>
             </div>
 
             <div class="price-card">
@@ -590,6 +602,19 @@ require_once 'config.php';
             const sameDay = date.toDateString() === new Date().toDateString();
             if (sameDay) return `${hh}:${mm}`;
             return `${date.toLocaleString('sv-SE', { weekday: 'short', day: 'numeric', month: 'short' })} ${hh}:${mm}`;
+        }
+
+        // Show whether the period [start, end) falls in effect tariff hours
+        function setEffectNote(id, start, end) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            if (!start || !end) { el.textContent = ''; return; }
+            let total = 0, hits = 0;
+            for (let t = new Date(start); t < end; t = new Date(t.getTime() + 15 * 60 * 1000)) {
+                total++;
+                if (isEffectTariffTime(t)) hits++;
+            }
+            el.textContent = hits === 0 ? '' : (hits === total ? '⚡ Effekttimme' : '⚡ Delvis effekttimme');
         }
 
         function updateEffectTariffStatus() {
@@ -855,6 +880,7 @@ sudo chmod 755 ${error.cache_dir}</pre>
                 lowestDiffEl.textContent = `${priceDiffLowest >= 0 ? '+' : ''}${priceDiffLowest}%`;
                 lowestDiffEl.className = `percentage ${priceDiffLowest <= 0 ? 'decrease' : 'increase'}`;
             }
+            setEffectNote('lowest-effect', lowestPriceHour, lowestPriceHour ? new Date(lowestPriceHour.getTime() + 15 * 60 * 1000) : null);
             
             // Update time until cheapest 3h period
             if (cheapest3hStart) {
@@ -871,6 +897,7 @@ sudo chmod 755 ${error.cache_dir}</pre>
                 diff3hEl.textContent = `${priceDiff3h >= 0 ? '+' : ''}${priceDiff3h}%`;
                 diff3hEl.className = `percentage ${priceDiff3h <= 0 ? 'decrease' : 'increase'}`;
             }
+            setEffectNote('cheapest-3h-effect', cheapest3hStart, cheapest3hStart ? new Date(cheapest3hStart.getTime() + 3 * 60 * 60 * 1000) : null);
             
             // Update price breakdown
             if (currentPrice && priceConstants) {
@@ -918,6 +945,57 @@ sudo chmod 755 ${error.cache_dir}</pre>
             
             // Update chart
             updateChart(data.prices);
+        }
+
+        // --- X axis labels: pick a spacing that fits the chart width and the time range ---
+
+        const HOUR_STEPS = [1, 2, 3, 4, 6, 12, 24, 48, 72, 168];
+
+        // Choose label spacing (in hours) for the chart's current width
+        function xTickStep(chart) {
+            const prices = chart.data.fullData || [];
+            // Canvas width minus room for the y axis (chartArea can be stale mid-layout)
+            const width = Math.max(100, chart.width - 60);
+            if (chart._xTickCache && chart._xTickCache.width === width) return chart._xTickCache.step;
+            let step = 168;
+            if (prices.length > 1) {
+                const spanHours = (new Date(prices[prices.length - 1].time_start) - new Date(prices[0].time_start)) / 3600000 + 1;
+                for (const s of HOUR_STEPS) {
+                    // Approximate label widths in px incl. spacing: "14:00" vs "lör" vs "28/11"
+                    const labelPx = s < 24 ? 48 : (spanHours <= 8 * 24 ? 40 : 46);
+                    if (spanHours / s * labelPx <= width) { step = s; break; }
+                }
+            }
+            chart._xTickCache = { width, step };
+            return step;
+        }
+
+        // Label for the data point at index, or '' if it should not be labelled
+        function xTickLabel(chart, index) {
+            const prices = chart.data.fullData || [];
+            const p = prices[index];
+            if (!p) return '';
+            const d = new Date(p.time_start);
+            if (d.getMinutes() !== 0) return '';
+            const step = xTickStep(chart);
+            const h = d.getHours();
+            const multiDay = new Date(prices[0].time_start).toDateString() !==
+                new Date(prices[prices.length - 1].time_start).toDateString();
+            const spanDays = (new Date(prices[prices.length - 1].time_start) - new Date(prices[0].time_start)) / 86400000;
+            const weekday = d.toLocaleString('sv-SE', { weekday: 'short' }).replace('.', '');
+
+            if (step < 24) {
+                if (h % step !== 0) return '';
+                // Mark day changes with the weekday instead of 00:00
+                if (h === 0 && multiDay) return weekday;
+                return `${h.toString().padStart(2, '0')}:00`;
+            }
+
+            if (h !== 0) return '';
+            const dayIndex = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) -
+                new Date(new Date(prices[0].time_start).toDateString())) / 86400000);
+            if (dayIndex % (step / 24) !== 0) return '';
+            return spanDays <= 8 ? weekday : `${d.getDate()}/${d.getMonth() + 1}`;
         }
 
         // Function to update the chart
@@ -993,14 +1071,13 @@ sudo chmod 755 ${error.cache_dir}</pre>
                         },
                         x: {
                             grid: {
-                                color: '#444'
+                                // Only draw vertical lines where there is a label
+                                color: c => xTickLabel(c.chart, c.index) ? '#444' : 'transparent'
                             },
                             ticks: {
                                 color: '#fff',
-                                callback: (val, index, ticks) => {
-                                    // Show labels only on full hours to reduce clutter
-                                    const label = labels[index] || '';
-                                    return label.includes(':00') ? label : '';
+                                callback: function (val, index) {
+                                    return xTickLabel(this.chart, index);
                                 },
                                 maxRotation: 0,
                                 autoSkip: false
